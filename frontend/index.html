@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EV Battery Health Valuator & BPAN Tier 3 Certification Engine</title>
-  <meta name="description" content="Commercial EV Battery Health Certification Engine and Digital Battery Passport Valuator for Indian 2W/3W fleets (LFP/NMC), compliant with NITI Aayog BPAN Tier 3 specifications.">
+  <meta name="description" content="Prototype battery health valuator for Indian 2W/3W fleets (LFP/NMC). Not an official document or service.">
   
   <!-- Modern Typography from Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -483,7 +483,7 @@
       <div class="header-status-group">
         <div class="compliance-badge">
           <span class="pulse-dot"></span>
-          <span>NITI Aayog / MoRTH BPAN Standard</span>
+          <span>Prototype • not an official service</span>
         </div>
         <div class="gate-status-pill" id="globalGateStatus">
           <span id="gateBadgeIcon">🛡️</span>
@@ -919,7 +919,7 @@
                   <div class="metric-tile full-width" style="background: #f8fafc; border: 1px dashed #cbd5e1;">
                     <div style="display: flex; justify-content: space-between; align-items: center;">
                       <div>
-                        <div style="font-size: 0.72rem; font-weight: 700; color: #475569;">NITI AAYOG BPAN REGISTRY STATUS</div>
+                        <div style="font-size: 0.72rem; font-weight: 700; color: #475569;">REPORT STATUS</div>
                         <div style="font-size: 0.85rem; font-weight: 700; color: #059669;" id="tilePassportStatus">Ready to Certify • Tier 3 Standard</div>
                       </div>
                       <button class="btn-certify-sim" onclick="Sim3D.triggerRealEngineCertification()" style="padding: 0.35rem 0.75rem; font-size: 0.75rem;">
@@ -1085,25 +1085,25 @@
         </div>
       </section>
 
-      <!-- Tab 1: BPAN Tier 3 Official Passport & Cryptographic Seal -->
+      <!-- Tab 1: Battery report -->
       <section class="tab-pane" id="tabPassport">
         <div class="passport-grid">
           
-          <!-- Official Certificate Card -->
+          <!-- Report card -->
           <div class="certificate-paper">
             <div class="cert-header">
               <div class="emblem-container">
-                <div class="ashoka-placeholder">🏛️</div>
+                <div class="ashoka-placeholder">🔋</div>
                 <div class="gov-text">
-                  <div class="gov-title">GOVERNMENT OF INDIA</div>
-                  <div class="gov-dept">NITI Aayog • Ministry of Road Transport and Highways (MoRTH)</div>
-                  <div class="cert-name">BPAN TIER 3 BATTERY PASSPORT & HEALTH VALUATION</div>
+                  <div class="gov-title">BATTERY HEALTH REPORT</div>
+                  <div class="gov-dept">Prototype • not issued or approved by any government body</div>
+                  <div class="cert-name">STATE-OF-HEALTH VALUATION</div>
                 </div>
               </div>
               <div class="cert-qr" id="certQrDisplay">
                 <div class="qr-box">
                   <div class="qr-pattern"></div>
-                  <span>BPAN SECURE</span>
+                  <span>SAMPLE</span>
                 </div>
               </div>
             </div>
@@ -1197,7 +1197,7 @@
             <div class="cert-actions">
               <button type="button" class="btn-secondary" id="downloadJsonBtn" onclick="downloadJsonCertificate()">Download BPAN Tier 3 JSON</button>
               <button type="button" class="btn-secondary" id="downloadReportBtn" onclick="downloadInspectionReport()">Download Inspection Report</button>
-              <button type="button" class="btn-primary" id="printCertBtn" onclick="window.print()">Print Official Certificate</button>
+              <button type="button" class="btn-primary" id="printCertBtn" onclick="window.print()">Print Report</button>
             </div>
 
           </div>

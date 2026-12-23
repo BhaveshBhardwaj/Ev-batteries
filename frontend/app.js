@@ -1223,7 +1223,7 @@ function downloadInspectionReport() {
   }
   const r = AppState.results;
   const report = `================================================================================
-GOVERNMENT OF INDIA • NITI AAYOG / MoRTH BPAN TIER 3 INSPECTION REPORT
+BATTERY HEALTH REPORT • PROTOTYPE, NOT AN OFFICIAL DOCUMENT
 ================================================================================
 BPAN Registry ID        : ${r.bpanId}
 Cell Chemistry          : ${r.chemistry}
@@ -1249,7 +1249,7 @@ Verification Timestamp    : ${r.timestamp}
   a.download = `Inspection_Report_${r.bpanId}.txt`;
   a.click();
   URL.revokeObjectURL(url);
-  showToast('Downloaded Official Inspection Report', 'success');
+  showToast('Downloaded the report', 'success');
 }
 
 // File Drop Zone Setup

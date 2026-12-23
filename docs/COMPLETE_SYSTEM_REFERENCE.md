@@ -453,11 +453,12 @@ The C++ testing suite is implemented via GoogleTest (`tests/`):
 ```
 
 ### 14.2 Machine Learning Validation Benchmark
-Verified across 15 holdout cycle slices from NASA Ames laboratory benchmark cells (B0005, B0006, B0007, B0018) and Indian commercial fleet datasets:
-* **Coefficient of Determination ($R^2$):** **0.8603**
-* **Mean Absolute Error (MAE):** **2.85% SoH**
-* **Root Mean Square Error (RMSE):** **3.42% SoH**
-* **Bit-for-Bit Precision:** C++ linear regression coefficients match scikit-learn holdout cross-validation bit-for-bit.
+On 15 charge cycles of 4 NASA cells (B0005, B0006, B0007, B0018), each cell predicted by a model fitted on the other three:
+* $R^2$: 0.86
+* Mean absolute error: 3.27 percentage points, largest 7.28
+* Always guessing the mean: 9.90 percentage points
+
+There is no validation on LFP cells, packs or fleet data. Earlier versions of this document gave figures that were measured on the training data, which included 40 generated LFP points.
 
 ---
 

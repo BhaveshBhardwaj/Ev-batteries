@@ -1,28 +1,39 @@
-"""
-EV Battery Health Certification Engine - Production REST API Server
-Bridges the web frontend and live IoT telematics directly to the C++23 native core.
-Zero external dependencies (uses Python 3 standard library).
+"""Local web server: serves the frontend and runs the C++ command line tool on uploaded telemetry.
+
+Uses only the Python standard library. It has no login, so it only listens on this computer.
 """
 
+import argparse
 import http.server
-import socketserver
-import os
-import sys
 import json
+import math
+import mimetypes
+import os
+import re
 import subprocess
 import tempfile
 import urllib.parse
-import mimetypes
+from pathlib import Path
 
-PORT = 8080
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
-CLI_BIN = os.path.join(PROJECT_ROOT, "build", "src", "apps", "cli", "Release", "ev_battery_cli.exe")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+MAX_BODY_BYTES = 20 * 1024 * 1024
+CLI_TIMEOUT_S = 15
 
-if not os.path.exists(CLI_BIN):
-    CLI_BIN_DEBUG = os.path.join(PROJECT_ROOT, "build", "src", "apps", "cli", "Debug", "ev_battery_cli.exe")
-    if os.path.exists(CLI_BIN_DEBUG):
-        CLI_BIN = CLI_BIN_DEBUG
+# The id becomes part of a file name.
+BPAN_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+LABEL = re.compile(r"[A-Za-z0-9 ._/-]{1,64}")
+
+
+def find_cli():
+    """The tool that was built last, or EV_BATTERY_CLI if that is set."""
+    configured = os.environ.get("EV_BATTERY_CLI")
+    if configured:
+        return Path(configured)
+    name = "ev_battery_cli.exe" if os.name == "nt" else "ev_battery_cli"
+    builds = [path for path in PROJECT_ROOT.glob(f"build*/**/{name}") if path.is_file()]
+    return max(builds, key=lambda path: path.stat().st_mtime, default=None)
+
 
 INDIAN_VEHICLE_PROFILES = {
     "ola_s1_lfp": {
@@ -81,212 +92,186 @@ INDIAN_VEHICLE_PROFILES = {
     }
 }
 
-class BatteryPassportHandler(http.server.BaseHTTPRequestHandler):
-    
-    def _send_json(self, data, status=200):
-        body = json.dumps(data).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
-        self.wfile.write(body)
 
-    def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+class RequestError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _number(request, names, default, low, high):
+    value = next((request[name] for name in names if request.get(name) not in (None, "")), default)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise RequestError(f"{names[0]} must be a number") from None
+    if not (math.isfinite(number) and low <= number <= high):
+        raise RequestError(f"{names[0]} must be between {low:g} and {high:g}")
+    return number
+
+
+def _text(request, names, default, pattern):
+    value = next((request[name] for name in names if request.get(name)), default)
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise RequestError(f"{names[0]} has characters that are not allowed, or is too long")
+    return value
+
+
+def parse_request(body, content_type, query):
+    """Reads a request. The body is JSON with a telemetry_* field, or the telemetry itself."""
+    text = body.decode("utf-8", errors="replace")
+    if "application/json" in content_type or text.lstrip().startswith("{"):
+        try:
+            request = json.loads(text)
+        except ValueError as error:
+            raise RequestError(f"Invalid JSON: {error}") from None
+        if not isinstance(request, dict):
+            raise RequestError("The JSON body must be an object")
+    else:
+        request = {"telemetry_raw": text}
+    for name, values in urllib.parse.parse_qs(query).items():
+        request[name] = values[0]
+
+    telemetry = next(
+        (request[name] for name in ("telemetry_csv", "telemetry_json", "telemetry_raw") if request.get(name)),
+        None,
+    )
+    if isinstance(telemetry, (list, dict)):
+        telemetry = json.dumps(telemetry)
+    if not isinstance(telemetry, str):
+        raise RequestError("telemetry_csv, telemetry_json or telemetry_raw is missing")
+
+    name = request.get("profile") or request.get("vehicle") or "ola_s1_lfp"
+    profile = INDIAN_VEHICLE_PROFILES.get(name) if isinstance(name, str) else None
+    if profile is None:
+        raise RequestError(f"Unknown profile, choose one of {', '.join(INDIAN_VEHICLE_PROFILES)}")
+
+    chemistry = _text(request, ["chemistry"], profile["chemistry"], LABEL).upper()
+    if chemistry not in ("LFP", "NMC"):
+        raise RequestError("chemistry must be LFP or NMC")
+    options = {
+        "--bpan-id": _text(request, ["bpan_id"], profile["default_bpan"], BPAN_ID),
+        "--serial": _text(request, ["serial_number"], "UNKNOWN", LABEL),
+        "--chemistry": chemistry,
+        "--category": _text(request, ["vehicle_category", "category"], profile["vehicle_category"], LABEL),
+        "--capacity": _number(
+            request, ["nominal_capacity_ah", "nominal_capacity", "capacity"], profile["nominal_capacity_ah"], 0.1, 2000
+        ),
+        "--voltage": _number(
+            request, ["nominal_voltage_v", "nominal_voltage", "voltage"], profile["nominal_voltage_v"], 1, 1500
+        ),
+        "--cells": int(_number(request, ["series_cells", "cells"], profile["series_cells"], 1, 400)),
+        "--efc": _number(request, ["lifetime_efc", "efc"], 120.0, 0, 20000),
+    }
+    return telemetry, options
+
+
+def certify(telemetry, options):
+    cli = find_cli()
+    if cli is None or not cli.is_file():
+        raise RequestError("The C++ tool is not built. See Build in README.md", 503)
+
+    suffix = ".json" if telemetry.lstrip().startswith(("[", "{")) else ".csv"
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder, f"telemetry{suffix}")
+        source.write_text(telemetry, encoding="utf-8")
+        command = [str(cli), "--input", str(source), "--format", "both", "--out", folder]
+        for name, value in options.items():
+            command += [name, str(value)]
+        try:
+            process = subprocess.run(
+                command, capture_output=True, encoding="utf-8", errors="replace", timeout=CLI_TIMEOUT_S
+            )
+        except subprocess.TimeoutExpired:
+            raise RequestError(f"The analysis took longer than {CLI_TIMEOUT_S} seconds", 504) from None
+
+        certificate = Path(folder, f"{options['--bpan-id']}_certificate.json")
+        if not certificate.is_file():
+            lines = [line for line in process.stderr.splitlines() if line.startswith("[ERROR]")]
+            raise RequestError(lines[0][8:] if lines else "The telemetry could not be analysed", 422)
+        data = json.loads(certificate.read_text(encoding="utf-8"))
+        report = Path(folder, f"{options['--bpan-id']}_inspection_report.txt").read_text(encoding="utf-8")
+
+    return {
+        "success": True,
+        "is_certified": data["certification_status"]["is_certified"],
+        "return_code": process.returncode,
+        "certificate": data,
+        "report": report,
+    }
+
+
+class BatteryPassportHandler(http.server.BaseHTTPRequestHandler):
+    def _send(self, content, content_type, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
+        self.wfile.write(content)
+
+    def _send_json(self, data, status=200):
+        self._send(json.dumps(data).encode("utf-8"), "application/json", status)
 
     def do_GET(self):
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-
-        if path == "/" or path == "":
+        path = urllib.parse.unquote(urllib.parse.urlparse(self.path).path)
+        if path == "/":
             self.send_response(302)
             self.send_header("Location", "/frontend/")
             self.end_headers()
-            return
-
-        if path == "/api/status":
-            self._send_json({
-                "status": "ONLINE",
-                "core_engine": "C++23 ev_battery_core",
-                "cli_binary": CLI_BIN,
-                "cli_ready": os.path.exists(CLI_BIN),
-                "profiles": len(INDIAN_VEHICLE_PROFILES)
-            })
-            return
-
-        if path == "/api/profiles":
+        elif path == "/api/status":
+            self._send_json(
+                {
+                    "status": "ONLINE",
+                    "core_engine": "C++23 ev_battery_core",
+                    "cli_ready": find_cli() is not None,
+                    "profiles": len(INDIAN_VEHICLE_PROFILES),
+                }
+            )
+        elif path == "/api/profiles":
             self._send_json(INDIAN_VEHICLE_PROFILES)
-            return
+        else:
+            self._send_static(path)
 
-        # Serve static frontend files
+    def _send_static(self, path):
         if path.startswith("/frontend/"):
-            rel_path = path[len("/frontend/"):]
-            if not rel_path or rel_path == "":
-                rel_path = "index.html"
-            file_path = os.path.join(FRONTEND_DIR, rel_path)
-            
-            if os.path.isfile(file_path):
-                mime, _ = mimetypes.guess_type(file_path)
-                if not mime:
-                    mime = "application/octet-stream"
-                try:
-                    with open(file_path, "rb") as f:
-                        content = f.read()
-                    self.send_response(200)
-                    self.send_header("Content-Type", mime)
-                    self.send_header("Content-Length", str(len(content)))
-                    self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-                    self.send_header("Pragma", "no-cache")
-                    self.send_header("Expires", "0")
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.end_headers()
-                    self.wfile.write(content)
-                    return
-                except Exception as e:
-                    self.send_error(500, f"Error reading file: {e}")
-                    return
-
-        self.send_error(404, "Endpoint not found")
+            file = (FRONTEND_DIR / (path[len("/frontend/"):].lstrip("/") or "index.html")).resolve()
+            if file.is_relative_to(FRONTEND_DIR) and file.is_file():
+                content_type = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+                self._send(file.read_bytes(), content_type)
+                return
+        self._send_json({"error": "Not found"}, 404)
 
     def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-
-        if path == "/api/certify":
-            length = int(self.headers.get("Content-Length", 0))
-            if length <= 0:
-                self._send_json({"error": "Empty request body"}, 400)
-                return
-
-            content_type = self.headers.get("Content-Type", "")
-            raw_body = self.rfile.read(length).decode("utf-8", errors="replace")
-            query_params = urllib.parse.parse_qs(parsed.query)
-
-            req = {}
-            if "application/json" in content_type or raw_body.strip().startswith("{"):
-                try:
-                    req = json.loads(raw_body)
-                except Exception as e:
-                    self._send_json({"error": f"Invalid JSON payload: {e}"}, 400)
-                    return
-            else:
-                # Direct raw CSV or JSON text passed in POST body
-                req = {"telemetry_raw": raw_body}
-
-            # Overlay query parameters if provided
-            for k, vals in query_params.items():
-                if vals:
-                    req[k] = vals[0]
-
-            telemetry_content = req.get("telemetry_csv") or req.get("telemetry_json") or req.get("telemetry_raw")
-            if telemetry_content is None:
-                self._send_json({"error": "Missing 'telemetry_csv', 'telemetry_json' or 'telemetry_raw' in request"}, 400)
-                return
-
-            is_json_telemetry = False
-            if isinstance(telemetry_content, (list, dict)):
-                telemetry_content = json.dumps(telemetry_content, indent=2)
-                is_json_telemetry = True
-            elif isinstance(telemetry_content, str):
-                trimmed = telemetry_content.strip()
-                is_json_telemetry = trimmed.startswith("[") or trimmed.startswith("{")
-            else:
-                self._send_json({"error": "Invalid telemetry content type"}, 400)
-                return
-
-            # Extract pack parameters with vehicle profile fallback
-            profile_key = req.get("profile") or req.get("vehicle") or "ola_s1_lfp"
-            prof = INDIAN_VEHICLE_PROFILES.get(profile_key, INDIAN_VEHICLE_PROFILES.get("ola_s1_lfp"))
-
-            chemistry = (req.get("chemistry") or prof["chemistry"]).upper()
-            cells = int(req.get("series_cells") or req.get("cells") or prof["series_cells"])
-            capacity = float(req.get("nominal_capacity_ah") or req.get("nominal_capacity") or req.get("capacity") or prof["nominal_capacity_ah"])
-            voltage = float(req.get("nominal_voltage_v") or req.get("nominal_voltage") or req.get("voltage") or prof["nominal_voltage_v"])
-            category = req.get("vehicle_category") or req.get("category") or prof["vehicle_category"]
-            bpan_id = req.get("bpan_id") or prof["default_bpan"]
-            serial = req.get("serial_number") or "OEM-2026-IND"
-            efc = float(req.get("lifetime_efc") or req.get("efc") or 120.0)
-
-            ext = ".json" if is_json_telemetry else ".csv"
-
-            # Execute C++ core CLI in isolated temp directory
-            with tempfile.TemporaryDirectory() as temp_dir:
-                input_file = os.path.join(temp_dir, f"input_telemetry{ext}")
-                with open(input_file, "w", encoding="utf-8") as f:
-                    f.write(telemetry_content)
-
-                cmd = [
-                    CLI_BIN,
-                    "--input", input_file,
-                    "--bpan-id", bpan_id,
-                    "--serial", serial,
-                    "--chemistry", chemistry,
-                    "--category", category,
-                    "--capacity", str(capacity),
-                    "--voltage", str(voltage),
-                    "--cells", str(cells),
-                    "--efc", str(efc),
-                    "--format", "both",
-                    "--out", temp_dir
-                ]
-
-                try:
-                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-                    stdout = proc.stdout
-                    stderr = proc.stderr
-                    return_code = proc.returncode
-
-                    cert_file = os.path.join(temp_dir, f"{bpan_id}_certificate.json")
-                    report_file = os.path.join(temp_dir, f"{bpan_id}_inspection_report.txt")
-
-                    cert_data = None
-                    report_text = None
-
-                    if os.path.exists(cert_file):
-                        with open(cert_file, "r", encoding="utf-8") as f:
-                            cert_data = json.load(f)
-
-                    if os.path.exists(report_file):
-                        with open(report_file, "r", encoding="utf-8") as f:
-                            report_text = f.read()
-
-                    self._send_json({
-                        "success": (cert_data is not None),
-                        "is_certified": cert_data.get("certification_status", {}).get("is_certified", False) if cert_data else False,
-                        "return_code": return_code,
-                        "certificate": cert_data,
-                        "report": report_text,
-                        "cli_stdout": stdout,
-                        "cli_stderr": stderr
-                    })
-
-                except subprocess.TimeoutExpired:
-                    self._send_json({"error": "C++ core processing timed out (>15s)"}, 504)
-                except Exception as e:
-                    self._send_json({"error": f"Execution failed: {e}"}, 500)
-            return
-
-        self.send_error(404, "Endpoint not found")
-
-def run_server():
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", PORT), BatteryPassportHandler) as httpd:
-        print(f"================================================================================")
-        print(f"  BHARAT BATTERY PASSPORT TIER 3 - REST API SERVER & WEB RUNTIME")
-        print(f"  Listening on http://localhost:{PORT}")
-        print(f"  C++ Engine: {CLI_BIN}")
-        print(f"================================================================================")
+        url = urllib.parse.urlparse(self.path)
         try:
-            httpd.serve_forever()
+            if url.path != "/api/certify":
+                raise RequestError("Not found", 404)
+            length = self.headers.get("Content-Length", "")
+            if not length.isdigit() or int(length) == 0:
+                raise RequestError("The request body is empty")
+            if int(length) > MAX_BODY_BYTES:
+                self.close_connection = True
+                raise RequestError(f"The telemetry is larger than {MAX_BODY_BYTES // 1024**2} MB", 413)
+            body = self.rfile.read(int(length))
+            telemetry, options = parse_request(body, self.headers.get("Content-Type", ""), url.query)
+            self._send_json(certify(telemetry, options))
+        except RequestError as error:
+            self._send_json({"error": str(error)}, error.status)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=8080)
+    port = parser.parse_args().port
+    with http.server.ThreadingHTTPServer(("127.0.0.1", port), BatteryPassportHandler) as server:
+        print(f"Listening on http://localhost:{port}, using {find_cli() or 'no C++ tool (not built yet)'}")
+        try:
+            server.serve_forever()
         except KeyboardInterrupt:
-            print("\nShutting down server...")
+            print("Stopped")
+
 
 if __name__ == "__main__":
-    run_server()
+    main()
