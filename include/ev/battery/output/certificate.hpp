@@ -2,7 +2,7 @@
 
 /// @file certificate.hpp
 /// @brief M13: BPAN Tier 3 Health Certification & Cryptographic Signing Engine.
-/// Generates digital battery passports compliant with India's NITI Aayog / MoRTH
+/// Generates digital battery passports modelled on India's planned NITI Aayog / MoRTH
 /// Battery Pack Aadhaar Number (BPAN) Tier 3 specification with SHA-256 tamper-evidence.
 
 #include <ev/battery/common/types.hpp>
@@ -73,7 +73,7 @@ struct HealthCertificate {
  * @brief Serialize a HealthCertificate into a standardized BPAN Tier 3 JSON string.
  *
  * @param cert Populated HealthCertificate.
- * @return JSON string formatted per NITI Aayog digital battery passport schema.
+ * @return JSON string with the fields of a battery passport. This is not an official schema.
  */
 [[nodiscard]] std::string serializeCertificateToJson(const HealthCertificate& cert);
 

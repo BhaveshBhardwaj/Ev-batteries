@@ -10,8 +10,8 @@
 namespace ev::battery::uncertainty {
 
 ConformalCalibrationData getDefaultCalibrationData() {
-    // Empirical normalized absolute residuals from holdout NASA B0005-B0018 and LFP cycles
-    const auto& empirical = estimation::getEmpiricalConformalResiduals();
+    // Errors of the regression on NASA cells that were left out of its fit
+    const auto& empirical = estimation::kHeldOutResiduals;
     std::vector<double> scores(empirical.begin(), empirical.end());
     return ConformalCalibrationData{.non_conformity_scores = std::move(scores)};
 }

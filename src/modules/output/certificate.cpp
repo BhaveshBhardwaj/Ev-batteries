@@ -116,8 +116,8 @@ std::string generateHumanReadableReport(const HealthCertificate& cert) {
     ss << std::fixed << std::setprecision(2);
 
     ss << "================================================================================\n";
-    ss << "           GOVERNMENT OF INDIA - NITI AAYOG / MoRTH BATTERY PASSPORT\n";
-    ss << "           BPAN TIER 3 BATTERY HEALTH & VALUATION CERTIFICATE\n";
+    ss << "           BATTERY HEALTH REPORT - PROTOTYPE, NOT AN OFFICIAL DOCUMENT\n";
+    ss << "           Not issued or approved by any government body\n";
     ss << "================================================================================\n";
     ss << "1. PACK REGISTRATION & METADATA\n";
     ss << "   BPAN ID              : " << cert.metadata.bpan_id << "\n";
@@ -135,7 +135,7 @@ std::string generateHumanReadableReport(const HealthCertificate& cert) {
     ss << "3. CONFORMAL UNCERTAINTY & GATE 3 SAFETY\n";
     ss << "   90% Confidence Bounds: [" << cert.soh_lower_bound_pct << " %, " << cert.soh_upper_bound_pct << " %]\n";
     ss << "   Interval Width       : " << cert.confidence_interval_width_pct << " % (Threshold <= 5.00 %)\n";
-    ss << "   Statistical Coverage : " << (cert.coverage_level * 100.0) << " % Finite-Sample Guaranteed\n\n";
+    ss << "   Statistical Coverage : " << (cert.coverage_level * 100.0) << " % (target, from 15 laboratory cycles)\n\n";
 
     ss << "4. DEGRADATION & THERMAL DIAGNOSTICS\n";
     ss << "   Primary Degradation  : " << cert.primary_degradation_mode << "\n";
@@ -148,15 +148,15 @@ std::string generateHumanReadableReport(const HealthCertificate& cert) {
     ss << "   Sensor Offset Bias   : " << std::setprecision(4) << cert.sensor_offset_bias_a << " A (Limit <= 1.5000 A)\n";
     ss << "   Sensor Gain Factor   : " << std::setprecision(4) << cert.sensor_gain_factor << " (Limit error <= 0.0800)\n\n";
 
-    ss << "6. OFFICIAL CERTIFICATION DECISION\n";
+    ss << "6. DECISION\n";
     ss << "   Status               : [" << cert.certification_decision << "] " << (cert.is_certified ? "PASS" : "ACTION REQUIRED") << "\n";
     ss << "   Decision Rationale   : " << cert.decision_rationale << "\n\n";
 
     ss << "================================================================================\n";
-    ss << "7. CRYPTOGRAPHIC IMMUTABILITY & AUDIT PROOF (FIPS 180-2 SHA-256)\n";
+    ss << "7. CHECKSUM (SHA-256, not a signature)\n";
     ss << "   Timestamp (UTC)      : " << cert.evaluation_timestamp_utc << "\n";
     ss << "   Canonical Payload    : " << cert.canonical_payload << "\n";
-    ss << "   Digital Signature    : " << cert.sha256_digital_signature << "\n";
+    ss << "   Checksum             : " << cert.sha256_digital_signature << "\n";
     ss << "================================================================================\n";
 
     return ss.str();

@@ -48,4 +48,5 @@ target_include_directories(ev_battery_tests
 
 target_compile_features(ev_battery_tests PRIVATE cxx_std_23)
 
-gtest_discover_tests(ev_battery_tests)
+# The tests read data/ from the root of the repository.
+gtest_discover_tests(ev_battery_tests WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

@@ -53,6 +53,7 @@ if(EV_BATTERY_BUILD_BENCHMARKS)
         GIT_SHALLOW    TRUE
     )
     set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE) # new compilers add new warnings
     FetchContent_MakeAvailable(benchmark)
 endif()
 

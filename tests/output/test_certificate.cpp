@@ -97,8 +97,8 @@ TEST(CertificateTest, SerializationJsonAndHumanReadableReport) {
 
     // 2. Human Readable Report
     std::string report = output::generateHumanReadableReport(cert);
-    EXPECT_NE(report.find("GOVERNMENT OF INDIA"), std::string::npos);
-    EXPECT_NE(report.find("BPAN TIER 3 BATTERY HEALTH & VALUATION CERTIFICATE"), std::string::npos);
+    EXPECT_NE(report.find("NOT AN OFFICIAL DOCUMENT"), std::string::npos);
+    EXPECT_NE(report.find("Not issued or approved by any government body"), std::string::npos);
     EXPECT_NE(report.find("IN-BPAN-2W-LFP-00123"), std::string::npos);
     EXPECT_NE(report.find(cert.sha256_digital_signature), std::string::npos);
 }

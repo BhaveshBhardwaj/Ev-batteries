@@ -74,7 +74,11 @@ TEST(UncertaintyTest, HeteroscedasticScaling_WidensUnderSummerThermalAbuse) {
     in_temperate.calibration_report.dual_anchors_found = true;
     in_temperate.calibration_report.sensor_fault_detected = false;
 
-    auto res_temperate = quantifyUncertainty(est, in_temperate);
+    // Errors this small would allow certification. The bundled calibration data has larger ones.
+    UncertaintyConfig precise;
+    precise.calibration_data.non_conformity_scores.assign(20, 2.0);
+
+    auto res_temperate = quantifyUncertainty(est, in_temperate, precise);
     ASSERT_TRUE(res_temperate.has_value());
     EXPECT_DOUBLE_EQ(res_temperate->local_difficulty_multiplier, 1.0);
     EXPECT_LE(res_temperate->interval_width_pct, 5.0);
@@ -86,7 +90,7 @@ TEST(UncertaintyTest, HeteroscedasticScaling_WidensUnderSummerThermalAbuse) {
     in_summer.calibration_report.dual_anchors_found = false;
     in_summer.calibration_report.sensor_fault_detected = false;
 
-    auto res_summer = quantifyUncertainty(est, in_summer);
+    auto res_summer = quantifyUncertainty(est, in_summer, precise);
     ASSERT_TRUE(res_summer.has_value());
     EXPECT_GT(res_summer->local_difficulty_multiplier, 1.50);
     EXPECT_GT(res_summer->interval_width_pct, res_temperate->interval_width_pct);
@@ -95,6 +99,19 @@ TEST(UncertaintyTest, HeteroscedasticScaling_WidensUnderSummerThermalAbuse) {
     EXPECT_GT(res_summer->interval_width_pct, 5.0);
     EXPECT_EQ(res_summer->decision, CertificationDecision::AUDIT_REQUIRED);
     EXPECT_NE(res_summer->decision_rationale.find("AUDIT_REQUIRED"), std::string::npos);
+}
+
+TEST(UncertaintyTest, BundledCalibrationIsTooImpreciseToCertify) {
+    estimation::EstimationReport est;
+    est.soh_percent = 84.0;
+    est.confidence_score = 0.95;
+    estimation::EstimationInput in;
+    in.thermal_report.thermal_degradation_index = 1.0;
+    in.calibration_report.dual_anchors_found = true;
+
+    auto res = quantifyUncertainty(est, in);
+    ASSERT_TRUE(res.has_value());
+    EXPECT_EQ(res->decision, CertificationDecision::AUDIT_REQUIRED);
 }
 
 // ─── Test 3: Sensor Hardware Fault Escalates Uncertainty ─────────────────────

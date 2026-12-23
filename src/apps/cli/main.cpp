@@ -100,8 +100,8 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "\n================================================================================\n";
-    std::cout << "  EV BATTERY HEALTH VALUATOR & BPAN TIER 3 CERTIFICATION ENGINE\n";
-    std::cout << "  Government of India / NITI Aayog Digital Battery Passport Authority\n";
+    std::cout << "  EV BATTERY HEALTH VALUATOR\n";
+    std::cout << "  Prototype. Not issued or approved by any government body.\n";
     std::cout << "================================================================================\n";
     std::cout << "Reading input telemetry: " << input_path << "\n";
 

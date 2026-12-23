@@ -48,7 +48,7 @@ struct UncertaintyConfig {
     double confidence_level = 0.90;              ///< Target coverage probability (0.90 = 90%, 0.95 = 95%)
     double max_allowed_interval_width_pct = 5.0; ///< Maximum allowed interval width for automated certification (%)
     double ood_threshold_z = 3.0;                ///< Z-score threshold for out-of-distribution detection
-    ConformalCalibrationData calibration_data;   ///< Empirical holdout residuals (defaults to NASA/LFP calibration set)
+    ConformalCalibrationData calibration_data;   ///< Empirical holdout residuals (defaults to the held-out NASA cells)
 };
 
 /**
